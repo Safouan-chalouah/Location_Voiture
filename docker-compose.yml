@@ -1,0 +1,68 @@
+# Root orchestration: PostgreSQL + backend (car-rental-platform_Back) + frontend (car-rental-platform_Front)
+#
+# *** PRODUCTION ***
+# Do NOT use default secrets in production. The backend will refuse to start if:
+#   - JWT_SECRET is unset, shorter than 16 characters, or equals a known default.
+# Set before starting:
+#   JWT_SECRET=<strong random value, e.g. openssl rand -base64 32>
+#   POSTGRES_PASSWORD=<strong password>
+#   POSTGRES_USER / POSTGRES_DB as needed
+#   CORS_ORIGIN=https://your-frontend-origin
+#
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: car-rental-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-car_rental}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-car_rental_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-car_rental}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-car_rental} -d ${POSTGRES_DB:-car_rental}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./car-rental-platform_Back
+      dockerfile: Dockerfile
+    container_name: car-rental-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-car_rental}:${POSTGRES_PASSWORD:-car_rental_secret}@postgres:5432/${POSTGRES_DB:-car_rental}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      UPLOAD_PATH: /app/uploads
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    ports:
+      - "4001:4001"
+    volumes:
+      - backend_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./car-rental-platform_Front
+      dockerfile: Dockerfile
+    container_name: car-rental-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4001
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  backend_uploads:
